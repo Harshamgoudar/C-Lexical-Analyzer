@@ -3,8 +3,9 @@
 ![Language](https://img.shields.io/badge/Language-C-blue)
 ![Compiler](https://img.shields.io/badge/Compiler-GCC-orange)
 ![Status](https://img.shields.io/badge/Status-Completed-brightgreen)
+![Project Type](https://img.shields.io/badge/Project-Compiler%20Design-purple)
 
-A modular, command-line lexical analyzer built from scratch in C to explore the first phase of compiler design. It transforms source code into classified tokens and reports lexical errors with precise line numbers.
+A modular, command-line lexical analyzer built from scratch in C to explore the first phase of compiler design. It scans source code, classifies tokens, and reports lexical errors with line numbers.
 
 ---
 
@@ -25,7 +26,8 @@ This project implements that process using character-by-character scanning, toke
 - Single-line and multi-line comment handling
 - Line-number tracking
 - Lexical error reporting
-- Modular implementation using header and source files
+- Modular implementation using separate functions
+- Readable control flow without do-while loops
 
 ## Project Structure
 
@@ -100,6 +102,16 @@ gcc main.c lexer.c
 ./a.out
 ```
 
+The analyzer reads `test.c` by default.
+
+To test lexical errors, change the input filename in `main.c`:
+
+```c
+fp = fopen("test_error.c", "r");
+```
+
+Recompile and run the program after changing the filename.
+
 ## Sample Input
 
 ```c
@@ -122,6 +134,11 @@ INFO: Line 2: Identifier: b
 INFO: Line 2: Operator: =
 INFO: Line 2: Float constant: 20.5
 INFO: Line 2: Delimiter: ;
+INFO: Line 3: Keyword: char
+INFO: Line 3: Identifier: ch
+INFO: Line 3: Operator: =
+INFO: Line 3: Character constant: 'A'
+INFO: Line 3: Delimiter: ;
 ```
 
 ## Error Handling
@@ -152,6 +169,7 @@ ERROR: Line 25: Unterminated block comment
 | String and character constants | Passed |
 | Compound operators | Passed |
 | Comment handling | Passed |
+| Preprocessor directives | Passed |
 | Line-number tracking | Passed |
 | Lexical error detection | Passed |
 
@@ -178,6 +196,7 @@ ERROR: Line 25: Unterminated block comment
 - Scientific notation recognition
 - Numeric suffix handling
 - Extended C token coverage
+- Command-line input file selection
 
 ---
 
