@@ -3,7 +3,10 @@
 
 int main()
 {
-    FILE *fp = fopen("test_error.c", "r");
+    FILE *fp;
+    Token token;
+
+    fp = fopen("test.c", "r");
 
     if (fp == NULL)
     {
@@ -13,11 +16,12 @@ int main()
 
     printf("========== LEXICAL ANALYZER ==========\n");
 
-    Token token;
+    token = getToken(fp);
 
-    while ((token = getToken(fp)).type != END)
+    while (token.type != END)
     {
         printToken(token);
+        token = getToken(fp);
     }
 
     fclose(fp);

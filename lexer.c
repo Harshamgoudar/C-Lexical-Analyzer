@@ -5,6 +5,7 @@
 
 static int line = 1;
 
+// List of C keywords
 const char *keywords[] =
 {
     "int", "float", "char", "double", "void",
@@ -17,6 +18,8 @@ const char *keywords[] =
     "auto", "register", "inline", "restrict"
 };
 
+
+// Check whether the word is a keyword
 int isKeyword(char *str)
 {
     int size = sizeof(keywords) / sizeof(keywords[0]);
@@ -30,19 +33,293 @@ int isKeyword(char *str)
     return 0;
 }
 
+
+// Handle keywords and identifiers
+Token getIdentifier(FILE *fp, int ch)
+{
+    Token token = {IDENTIFIER, "", line};
+    int i = 0;
+
+    while(ch != EOF &&
+          (isalnum((unsigned char)ch) || ch == '_'))
+    {
+        if(i < MAX - 1)
+            token.lexeme[i++] = ch;
+        else
+            token.type = ERROR;
+
+        ch = fgetc(fp);
+    }
+
+    token.lexeme[i] = '\0';
+
+    if(ch != EOF)
+        ungetc(ch, fp);
+
+    if(token.type != ERROR && isKeyword(token.lexeme))
+        token.type = KEYWORD;
+
+    return token;
+}
+
+
+// Handle integer and float constants
+Token getNumber(FILE *fp, int ch)
+{
+    Token token = {INTEGER_CONSTANT, "", line};
+
+    int i = 0;
+    int dot = 0;
+
+    while(ch != EOF &&
+          (isdigit((unsigned char)ch) || ch == '.'))
+    {
+        if(ch == '.')
+            dot++;
+
+        if(i < MAX - 1)
+            token.lexeme[i++] = ch;
+        else
+            token.type = ERROR;
+
+        ch = fgetc(fp);
+    }
+
+    token.lexeme[i] = '\0';
+
+    if(ch != EOF)
+        ungetc(ch, fp);
+
+    if(dot > 1)
+        token.type = ERROR;
+
+    else if(dot == 1 && token.type != ERROR)
+        token.type = FLOAT_CONSTANT;
+
+    return token;
+}
+
+
+// Handle string and character constants
+Token getLiteral(FILE *fp, int quote)
+{
+    Token token = {STRING_CONSTANT, "", line};
+
+    int ch;
+    int i = 0;
+    int closed = 0;
+
+    if(quote == '\'')
+        token.type = CHARACTER_CONSTANT;
+
+    token.lexeme[i++] = quote;
+
+    ch = fgetc(fp);
+
+    while(ch != EOF && ch != '\n')
+    {
+        if(i < MAX - 1)
+            token.lexeme[i++] = ch;
+        else
+            token.type = ERROR;
+
+        if(ch == quote)
+        {
+            closed = 1;
+            break;
+        }
+
+        // Handle escape characters
+        if(ch == '\\')
+        {
+            ch = fgetc(fp);
+
+            if(ch == EOF)
+                break;
+
+            if(ch == '\n')
+                line++;
+
+            if(i < MAX - 1)
+                token.lexeme[i++] = ch;
+            else
+                token.type = ERROR;
+        }
+
+        ch = fgetc(fp);
+    }
+
+    token.lexeme[i] = '\0';
+
+    if(ch == '\n')
+        line++;
+
+    if(!closed)
+        token.type = ERROR;
+
+    return token;
+}
+
+
+// Handle preprocessor directives
+Token getPreprocessor(FILE *fp)
+{
+    Token token = {PREPROCESSOR, "", line};
+
+    int ch;
+    int i = 0;
+
+    token.lexeme[i++] = '#';
+
+    ch = fgetc(fp);
+
+    while(ch != EOF && ch != '\n')
+    {
+        if(i < MAX - 1)
+            token.lexeme[i++] = ch;
+        else
+            token.type = ERROR;
+
+        ch = fgetc(fp);
+    }
+
+    token.lexeme[i] = '\0';
+
+    if(ch == '\n')
+        line++;
+
+    return token;
+}
+
+
+// Handle comments and division operators
+Token getComment(FILE *fp)
+{
+    Token token = {OPERATOR, "", line};
+
+    int ch = fgetc(fp);
+    int i = 0;
+
+    // Single-line comment
+    if(ch == '/')
+    {
+        token.type = COMMENT;
+
+        ch = fgetc(fp);
+
+        while(ch != EOF && ch != '\n')
+        {
+            if(i < MAX - 1)
+                token.lexeme[i++] = ch;
+
+            ch = fgetc(fp);
+        }
+
+        token.lexeme[i] = '\0';
+
+        if(ch == '\n')
+            line++;
+    }
+
+    // Multi-line comment
+    else if(ch == '*')
+    {
+        token.type = COMMENT;
+
+        int prev = 0;
+        int closed = 0;
+
+        ch = fgetc(fp);
+
+        while(ch != EOF)
+        {
+            if(ch == '\n')
+                line++;
+
+            if(prev == '*' && ch == '/')
+            {
+                closed = 1;
+                break;
+            }
+
+            prev = ch;
+            ch = fgetc(fp);
+        }
+
+        strcpy(token.lexeme, "Block comment");
+
+        if(!closed)
+            token.type = ERROR;
+    }
+
+    // Division operator
+    else
+    {
+        token.lexeme[0] = '/';
+
+        if(ch == '=')
+            token.lexeme[1] = '=';
+        else if(ch != EOF)
+            ungetc(ch, fp);
+    }
+
+    return token;
+}
+
+
+// Handle operators
+Token getOperator(FILE *fp, int ch)
+{
+    Token token = {OPERATOR, "", line};
+
+    int next;
+
+    token.lexeme[0] = ch;
+
+    next = fgetc(fp);
+
+    if((next == '=' && strchr("+-*=<>!%&|^", ch)) ||
+       (next == ch && strchr("+-<>&|", ch)))
+    {
+        token.lexeme[1] = next;
+
+        // Handle <<= and >>=
+        if((ch == '<' || ch == '>') && next == ch)
+        {
+            int third = fgetc(fp);
+
+            if(third == '=')
+                token.lexeme[2] = '=';
+            else if(third != EOF)
+                ungetc(third, fp);
+        }
+    }
+
+    else if(next != EOF)
+    {
+        ungetc(next, fp);
+    }
+
+    return token;
+}
+
+
+// Main token identification function
 Token getToken(FILE *fp)
 {
     Token token = {END, "", 0};
-    int ch, next, i = 0;
 
-    // Skip whitespace and count lines
-    while((ch = fgetc(fp)) != EOF)
+    int ch;
+
+    // Skip whitespace
+    ch = fgetc(fp);
+
+    while(ch != EOF && isspace((unsigned char)ch))
     {
         if(ch == '\n')
             line++;
 
-        if(!isspace((unsigned char)ch))
-            break;
+        ch = fgetc(fp);
     }
 
     token.line = line;
@@ -52,237 +329,36 @@ Token getToken(FILE *fp)
 
     // Keyword or identifier
     if(isalpha((unsigned char)ch) || ch == '_')
-    {
-        do
-        {
-            if(i < MAX - 1)
-                token.lexeme[i++] = ch;
-            else
-                token.type = ERROR;
+        return getIdentifier(fp, ch);
 
-            ch = fgetc(fp);
-
-        } while(ch != EOF &&
-                (isalnum((unsigned char)ch) || ch == '_'));
-
-        if(ch != EOF)
-            ungetc(ch, fp);
-
-        token.lexeme[i] = '\0';
-
-        if(token.type != ERROR)
-        {
-            if(isKeyword(token.lexeme))
-                token.type = KEYWORD;
-            else
-                token.type = IDENTIFIER;
-        }
-    }
-
-    // Integer or floating-point constant
+    // Integer or float
     else if(isdigit((unsigned char)ch))
-    {
-        int dot = 0;
+        return getNumber(fp, ch);
 
-        while(ch != EOF &&
-              (isdigit((unsigned char)ch) || ch == '.'))
-        {
-            if(ch == '.')
-                dot++;
-
-            if(i < MAX - 1)
-                token.lexeme[i++] = ch;
-            else
-                token.type = ERROR;
-
-            ch = fgetc(fp);
-        }
-
-        if(ch != EOF)
-            ungetc(ch, fp);
-
-        token.lexeme[i] = '\0';
-
-        if(token.type == ERROR || dot > 1)
-            token.type = ERROR;
-        else if(dot == 1)
-            token.type = FLOAT_CONSTANT;
-        else
-            token.type = INTEGER_CONSTANT;
-    }
-
-    // String or character constant
+    // String or character
     else if(ch == '"' || ch == '\'')
-    {
-        int quote = ch;
-        int closed = 0;
+        return getLiteral(fp, ch);
 
-        token.type = (quote == '"')
-                     ? STRING_CONSTANT
-                     : CHARACTER_CONSTANT;
-
-        token.lexeme[i++] = ch;
-
-        while((ch = fgetc(fp)) != EOF)
-        {
-            if(ch == '\n')
-            {
-                line++;
-                break;
-            }
-
-            if(i < MAX - 1)
-                token.lexeme[i++] = ch;
-            else
-                token.type = ERROR;
-
-            if(ch == quote)
-            {
-                closed = 1;
-                break;
-            }
-
-            // Handle escape sequences
-            if(ch == '\\')
-            {
-                ch = fgetc(fp);
-
-                if(ch == EOF)
-                    break;
-
-                if(ch == '\n')
-                    line++;
-
-                if(i < MAX - 1)
-                    token.lexeme[i++] = ch;
-                else
-                    token.type = ERROR;
-            }
-        }
-
-        token.lexeme[i] = '\0';
-
-        if(!closed)
-            token.type = ERROR;
-    }
-
-    // Preprocessor directive
+    // Preprocessor
     else if(ch == '#')
-    {
-        token.type = PREPROCESSOR;
-        token.lexeme[i++] = ch;
+        return getPreprocessor(fp);
 
-        while((ch = fgetc(fp)) != EOF && ch != '\n')
-        {
-            if(i < MAX - 1)
-                token.lexeme[i++] = ch;
-            else
-                token.type = ERROR;
-        }
-
-        if(ch == '\n')
-            line++;
-
-        token.lexeme[i] = '\0';
-    }
-
-    // Comments or division operator
+    // Comment or division
     else if(ch == '/')
-    {
-        next = fgetc(fp);
+        return getComment(fp);
 
-        if(next == '/')
-        {
-            token.type = COMMENT;
-
-            while((ch = fgetc(fp)) != EOF && ch != '\n')
-            {
-                if(i < MAX - 1)
-                    token.lexeme[i++] = ch;
-            }
-
-            if(ch == '\n')
-                line++;
-
-            token.lexeme[i] = '\0';
-        }
-
-        else if(next == '*')
-        {
-            int prev = 0;
-            int closed = 0;
-
-            token.type = COMMENT;
-
-            while((ch = fgetc(fp)) != EOF)
-            {
-                if(ch == '\n')
-                    line++;
-
-                if(prev == '*' && ch == '/')
-                {
-                    closed = 1;
-                    break;
-                }
-
-                prev = ch;
-            }
-
-            if(!closed)
-                token.type = ERROR;
-
-            strcpy(token.lexeme, "Block comment");
-        }
-
-        else
-        {
-            token.type = OPERATOR;
-            token.lexeme[0] = '/';
-
-            if(next == '=')
-                token.lexeme[1] = '=';
-            else if(next != EOF)
-                ungetc(next, fp);
-        }
-    }
-
-    // Operators
+    // Operator
     else if(strchr("+-*=<>!%&|^~", ch))
-    {
-        token.type = OPERATOR;
-        token.lexeme[0] = ch;
+        return getOperator(fp, ch);
 
-        next = fgetc(fp);
-
-        if((next == '=' && strchr("+-*=<>!%&|^", ch)) ||
-           (next == ch && strchr("+-<>&|", ch)))
-        {
-            token.lexeme[1] = next;
-
-            if((ch == '<' || ch == '>') && next == ch)
-            {
-                int third = fgetc(fp);
-
-                if(third == '=')
-                    token.lexeme[2] = third;
-                else if(third != EOF)
-                    ungetc(third, fp);
-            }
-        }
-        else if(next != EOF)
-        {
-            ungetc(next, fp);
-        }
-    }
-
-    // Delimiters
+    // Delimiter
     else if(strchr("(){}[];,.:?", ch))
     {
         token.type = DELIMITER;
         token.lexeme[0] = ch;
     }
 
-    // Unknown token
+    // Unknown character
     else
     {
         token.type = UNKNOWN;
@@ -292,9 +368,12 @@ Token getToken(FILE *fp)
     return token;
 }
 
+
+// Display tokens
 void printToken(Token token)
 {
-    const char *names[] = {
+    const char *names[] =
+    {
         "Keyword",
         "Identifier",
         "Integer constant",
@@ -310,27 +389,27 @@ void printToken(Token token)
         "End"
     };
 
-    if (token.type == UNKNOWN)
+    if(token.type == UNKNOWN)
     {
         printf("ERROR: Line %d: Invalid character: %s\n",
                token.line, token.lexeme);
     }
 
-    else if (token.type == ERROR)
+    else if(token.type == ERROR)
     {
-        if (token.lexeme[0] == '"')
+        if(token.lexeme[0] == '"')
         {
             printf("ERROR: Line %d: Unterminated string constant\n",
                    token.line);
         }
 
-        else if (token.lexeme[0] == '\'')
+        else if(token.lexeme[0] == '\'')
         {
             printf("ERROR: Line %d: Unterminated character constant\n",
                    token.line);
         }
 
-        else if (strcmp(token.lexeme, "Block comment") == 0)
+        else if(strcmp(token.lexeme, "Block comment") == 0)
         {
             printf("ERROR: Line %d: Unterminated block comment\n",
                    token.line);
@@ -343,7 +422,7 @@ void printToken(Token token)
         }
     }
 
-    else if (token.type != END)
+    else if(token.type != END)
     {
         printf("INFO: Line %d: %s: %s\n",
                token.line, names[token.type], token.lexeme);
